@@ -51,9 +51,7 @@ main () {
     echo "Proceed with defaults"
   fi
 
-  echo "** main done **"
+  echo -e "\n** main done **"
 }
 
 main "$@"
-
-echo "** script done **"

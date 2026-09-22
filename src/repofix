@@ -54,7 +54,7 @@ cleanup() {
 
   # clean up repo
   echo -e "\nRepository: $1"
-  sudo dnf repomanage --old  "$1"  | xargs -r rm
+  sudo dnf repomanage --old  "$1"  | xargs -r sudo rm
   echo "repomanage done"
   # createrepo_c --update --unique-md-filenames "$repodir"
   sudo createrepo_c -v --unique-md-filenames "$1"
