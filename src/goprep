@@ -51,7 +51,7 @@ main () {
 
     if [[ "${1-}" == "-Y" ]]; then
       echo "** clean up"
-      rm -rf *.gz *.bz2 ./results*
+      rm -rf *.gz *.bz2 ./results* *rpm
     fi
 
     specfile=$(ls -1 *.spec)

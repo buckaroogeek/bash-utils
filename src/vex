@@ -13,13 +13,14 @@ set -euo pipefail
 ###    
 ###
 ### Usage:
-###   vex               -- this help file
+###   vex               -- generate open vex report
+###   vex tag1,tag2     -- generate vex report using the listed tags
 ###   vex -h            -- this help file
-###   vex -j            -- Generate optional json based report
+###   vex -c            -- Generate list of affected CVE
 ###   vex -J            -- Generate optional json based report and exclude vex report
 ###
 ### Options:
-###  -j          Generate addional json report
+###  -c          Generate addional cve report
 ###  -J          Only generate json report
 ###  -h          Show this message
 ###
@@ -32,59 +33,90 @@ help() {
 # main
 main () {
 
-# check for -h or zero arguments
-# if [[ $# == 0 || "$1" == "-h" ]]; then
-if [[ "${1-}" =~ ^-*h(elp)?$ ]]; then
-  help
-  exit 1
-fi
+  # parse flags
+  tags="test"
+  test=true
+  cve=false
+  json=false
+  while getopts 'cjhn' OPTION
+  do
+    case $OPTION in
+      h) help
+        exit 0
+        ;;
+      n) tags=""
+        ;;
+      c) cve="true"
+        ;;
+      j) json="true"
+         ;;
+      ?) printf "Usage: %s [-h] [-c] [-j] [-n] [tag1,tag2]\n" ${0##*/} >&2
+        exit 2
+        ;;
+    esac
+  done
+  shift $(($OPTIND - 1))
 
+  # assume remains option is list of comma separated build tags
+  if [[ $# -gt 1 ]] ; then
+    echo -e "/nToo many arguments"
+    help
+    exit 1
+  fi
 
-if [[ "${1-}" =~ (j|J) ]]; then
-  echo "Functionality not implemented"
-  exit 0
-fi
+  # handle tag argument if present
+  if [[ $# -eq 1 ]] ; then
+    echo -e "Arg: $1"
+    tags+="${tags:+,}$1"
+  fi
 
-# Install build time dependencies.
-# sudo apt-get update
-# sudo apt-get install -y pkg-config libgpgme-dev libbtrfs-dev libseccomp-dev btrfs-progs
-sudo dnf install -y pkg-config gpgme-devel libbtrfs libseccomp-devel btrfs-progs
+  # Install build time dependencies.
+  # sudo apt-get update
+  # sudo apt-get install -y pkg-config libgpgme-dev libbtrfs-dev libseccomp-dev btrfs-progs
+  sudo dnf install -y jq pkg-config gpgme-devel libbtrfs libseccomp-devel btrfs-progs
 
-# Set environment variables.
-export GOGC=off
-export GO111MODULE=on
-export GOSUMDB="sum.golang.org"
-# export PKG_CONFIG_PATH="/usr/lib/x86_64-linux-gnu/pkgconfig"
-export PKG_CONFIG_PATH="/usr/bin/x86_64-redhat-linux-gnu-pkg-config"
+  # Set environment variables.
+  export GOGC=off
+  export GO111MODULE=on
+  export GOSUMDB="sum.golang.org"
+  # export PKG_CONFIG_PATH="/usr/lib/x86_64-linux-gnu/pkgconfig"
+  export PKG_CONFIG_PATH="/usr/bin/x86_64-redhat-linux-gnu-pkg-config"
 
-# find user go bin directory
-GOPATH_BIN=$(go env GOBIN)
-if [ -z "$GOPATH_BIN" ]; then
-  GOPATH_BIN="$(go env GOPATH)"/bin
-fi
-mkdir -p "$GOPATH_BIN"
-echo "Using $GOPATH_BIN"
-export PATH="${PATH}:${GOPATH_BIN}"
+  # find user go bin directory
+  GOPATH_BIN=$(go env GOBIN)
+  if [ -z "$GOPATH_BIN" ]; then
+    GOPATH_BIN="$(go env GOPATH)"/bin
+  fi
+  mkdir -p "$GOPATH_BIN"
+  echo "Using $GOPATH_BIN"
+  export PATH="${PATH}:${GOPATH_BIN}"
 
-# Install govulncheck in GOPATH_BIN
-# go install golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}
-go install golang.org/x/vuln/cmd/govulncheck@latest
+  # Install govulncheck in GOPATH_BIN
+  # go install golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}
+  echo "Updating govulncheck"
+  go install golang.org/x/vuln/cmd/govulncheck@latest
 
-# dir name
-result=${PWD##*/}
-result=${result:-/}
-branch=$(git branch --show-current 2>/dev/null)
-if [ -n "$branch" ]; then
-  result="${result}-${branch}"
-fi
+  # dir name
+  result=${PWD##*/}
+  result=${result:-/}
+  branch=$(git branch --show-current 2>/dev/null)
+  if [ -n "$branch" ]; then
+    result="${result}-${branch}"
+  fi
 
-# Generate the OpenVEX report.
-# rm -rf vex-report
-mkdir -p vex-report
-"$GOPATH_BIN"/govulncheck -format openvex -tags=test ./... >vex-report/${result}.openvex.json
-echo "VEX report written to vex-report/${result}.openvex.json"
+  # Generate the OpenVEX report.
+  # rm -rf vex-report
+  mkdir -p vex-report
+  echo "Running govulncheck using ${tags}"
+  "$GOPATH_BIN"/govulncheck -format openvex -tags=${tags} ./... >vex-report/${result}.openvex.json
+  echo "VEX report written to vex-report/${result}.openvex.json"
 
-# jq -Sr '[ .statements [] | { name: .vulnerability.name, status: .status } ]' cri-o.openvex.json
+  # jq -Sr '[ .statements [] | { name: .vulnerability.name, status: .status } ]' cri-o.openvex.json
+  # jq -Sr '[ .statements [] | { alias: .vulnerability.aliases[]?, status: .status } ]' vex-report/cri-o-release-1.37.openvex.json
+
+  # jq -Sr '[ .statements [] | { alias: .vulnerability.aliases[]? | select(contains("CVE")), status: .status } ]' vex-report/cri-o-release-1.37.openvex.json
+#
+  # jq -r '.statements[] | select(.status == "affected") | .. | strings | select(contains("CVE"))' vex-report/cri-o-release-1.35.openvex.json | sort -u
 }
 
 main "$@"
